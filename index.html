@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090d18">
+<title>霓虹突围</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080c16;color:#eaf4ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh;background:radial-gradient(ellipse at center,#121d31,#080c16 72%)}
+#hud{position:absolute;top:env(safe-area-inset-top,8px);left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 8px #000}
+.stat{font-weight:800;font-size:15px}.muted{color:#93a9c7;font-size:12px}
+#health{position:absolute;top:55px;left:16px;width:120px;height:7px;background:#28364b;border-radius:9px;overflow:hidden}
+#health>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#25e6a2,#b6ff70);transition:width .15s}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#050914b8;padding:24px}
+.panel{width:min(420px,100%);padding:26px 22px;border:1px solid #35506e;border-radius:22px;background:linear-gradient(145deg,#17253aee,#0b1221f5);box-shadow:0 18px 70px #0009;text-align:center}
+h1{font-size:38px;margin:0 0 8px;letter-spacing:3px;color:#79f4e2;text-shadow:0 0 22px #27d9cc66}
+p{color:#b6c6dc;line-height:1.7;margin:10px 0 20px}
+button{border:0;border-radius:13px;background:linear-gradient(100deg,#16c9b0,#55e6a0);color:#06201f;font-size:18px;font-weight:900;padding:14px 28px;min-width:170px}
+#controls{position:absolute;inset:auto 0 0;height:190px;pointer-events:none}
+#stick{position:absolute;left:28px;bottom:28px;width:118px;height:118px;border-radius:50%;background:#9db7d022;border:2px solid #9db7d055;pointer-events:auto}
+#nub{position:absolute;left:34px;top:34px;width:46px;height:46px;border-radius:50%;background:#9feee5aa;border:2px solid #d7fffa}
+#fire{position:absolute;right:28px;bottom:42px;width:90px;height:90px;border-radius:50%;background:#ff557c44;border:2px solid #ff7895aa;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;pointer-events:auto;user-select:none}
+#pause{position:absolute;right:15px;top:76px;pointer-events:auto;min-width:0;padding:8px 12px;font-size:13px;background:#26374f;color:#eaf4ff;border:1px solid #58708d}
+@media(min-width:800px){#stick{left:calc(50% - 260px)}#fire{right:calc(50% - 260px)}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div><div class="stat">得分 <span id="score">0</span></div><div class="muted">击败敌人，活下去</div></div><div class="stat">波次 <span id="wave">1</span>　击杀 <span id="kills">0</span></div></div>
+<div id="health"><i id="hpbar"></i></div>
+<button id="pause">暂停</button>
+<div id="controls"><div id="stick"><div id="nub"></div></div><div id="fire">按住攻击</div></div>
+<div id="overlay"><div class="panel"><h1>霓虹突围</h1><div class="muted">NEON BREAKOUT</div><p>在霓虹战场中生存下来！<br>左侧摇杆移动，右侧按住自动射击。<br>敌人会不断靠近，小心别被包围。</p><button id="start">开始游戏</button></div></div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,dpr,player,enemies=[],bullets=[],ebullets=[],particles=[],score=0,kills=0,wave=1,playing=false,paused=false,last=0,spawn=0,fire=0,joy={x:0,y:0},firing=false,keys={};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function reset(){player={x:W/2,y:H/2,r:13,hp:100,inv:0};enemies=[];bullets=[];ebullets=[];particles=[];score=0;kills=0;wave=1;spawn=0;fire=0;updateHud()}
+function updateHud(){$('score').textContent=score;$('kills').textContent=kills;$('wave').textContent=wave;$('hpbar').style.width=Math.max(0,player.hp)+'%'}
+function rand(a,b){return a+Math.random()*(b-a)}
+function spawnEnemy(){let side=Math.floor(Math.random()*4),x=side===0?-25:side===1?W+25:rand(0,W),y=side===2?-25:side===3?H+25:rand(0,H);let tough=Math.random()<Math.min(.12+wave*.025,.4);enemies.push({x,y,r:tough?17:12,hp:tough?3:1,speed:rand(48,76)+wave*3,tough})}
+function shoot(){let target=null,dist=1e9;for(const e of enemies){let d=Math.hypot(e.x-player.x,e.y-player.y);if(d<dist){dist=d;target=e}}if(!target)return;let a=Math.atan2(target.y-player.y,target.x-player.x);bullets.push({x:player.x+Math.cos(a)*16,y:player.y+Math.sin(a)*16,vx:Math.cos(a)*520,vy:Math.sin(a)*520,r:4,life:1.1})}
+function burst(x,y,color,n=8){for(let i=0;i<n;i++){let a=rand(0,Math.PI*2),s=rand(35,170);particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.2,.55),color})}}
+function update(dt){
+ if(!playing||paused)return;
+ wave=1+Math.floor(kills/12);spawn-=dt;if(spawn<=0){spawnEnemy();spawn=Math.max(.28,1.05-wave*.055)}
+ let dx=joy.x+(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=joy.y+(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0),m=Math.hypot(dx,dy)||1;
+ player.x=Math.max(15,Math.min(W-15,player.x+dx/m*235*dt));player.y=Math.max(75,Math.min(H-15,player.y+dy/m*235*dt));player.inv=Math.max(0,player.inv-dt);
+ fire-=dt;if(firing&&fire<=0){shoot();fire=.17}
+ for(let i=enemies.length-1;i>=0;i--){let e=enemies[i],a=Math.atan2(player.y-e.y,player.x-e.x);e.x+=Math.cos(a)*e.speed*dt;e.y+=Math.sin(a)*e.speed*dt;if(Math.hypot(e.x-player.x,e.y-player.y)<e.r+player.r&&player.inv<=0){player.hp-=e.tough?18:12;player.inv=.65;burst(player.x,player.y,'#ff5478',12);updateHud();if(player.hp<=0){endGame();return}}}
+ for(let i=bullets.length-1;i>=0;i--){let b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;let hit=false;for(let j=enemies.length-1;j>=0;j--){let e=enemies[j];if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+b.r){e.hp--;hit=true;burst(b.x,b.y,'#79f4e2',3);if(e.hp<=0){burst(e.x,e.y,e.tough?'#ffbd62':'#ff648c',12);enemies.splice(j,1);score+=e.tough?30:10;kills++;updateHud()}break}}if(hit||b.life<=0||b.x<0||b.x>W||b.y<0||b.y>H)bullets.splice(i,1)}
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.save();ctx.strokeStyle='#26364d55';ctx.lineWidth=1;let grid=42;for(let x=0;x<W;x+=grid){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=grid){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}ctx.restore();
+ for(const p of particles){ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,2.5,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+ for(const b of bullets){ctx.shadowBlur=12;ctx.shadowColor='#70fff0';ctx.fillStyle='#b8fff8';ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill()}ctx.shadowBlur=0;
+ for(const e of enemies){ctx.shadowBlur=14;ctx.shadowColor=e.tough?'#ffb44d':'#ff4779';ctx.fillStyle=e.tough?'#ffb44d':'#ff557e';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#281426';ctx.beginPath();ctx.arc(e.x-4,e.y-2,2,0,7);ctx.arc(e.x+4,e.y-2,2,0,7);ctx.fill()}ctx.shadowBlur=0;
+ if(player){ctx.save();ctx.translate(player.x,player.y);ctx.rotate(Math.atan2(joy.y,joy.x));ctx.shadowBlur=22;ctx.shadowColor='#5fffee';ctx.fillStyle=player.inv>0?'#ffffff':'#65e9dc';ctx.beginPath();ctx.moveTo(17,0);ctx.lineTo(-11,-11);ctx.lineTo(-7,0);ctx.lineTo(-11,11);ctx.closePath();ctx.fill();ctx.restore();ctx.shadowBlur=0}
+}
+function loop(t){let dt=Math.min((t-last)/1000||0,.033);last=t;update(dt);draw();requestAnimationFrame(loop)}
+function endGame(){playing=false;$('overlay').style.display='flex';$('overlay').querySelector('h1').textContent='突围失败';$('overlay').querySelector('p').innerHTML=`最终得分：${score}<br>击杀敌人：${kills}<br>再来一次，挑战更高分！`;$('start').textContent='重新开始'}
+$('start').onclick=()=>{reset();playing=true;paused=false;$('pause').textContent='暂停';$('overlay').style.display='none';last=performance.now()};
+$('pause').onclick=()=>{if(!playing)return;paused=!paused;$('pause').textContent=paused?'继续':'暂停';if(paused){$('overlay').style.display='flex';$('overlay').querySelector('h1').textContent='游戏暂停';$('overlay').querySelector('p').textContent='休息一下，准备继续突围。';$('start').textContent='继续游戏';$('start').onclick=()=>{$('overlay').style.display='none';paused=false;$('pause').textContent='暂停';$('start').onclick=startGame}}else{$('overlay').style.display='none'}};
+function startGame(){reset();playing=true;paused=false;$('overlay').style.display='none';$('pause').textContent='暂停';$('start').onclick=startGame}
+const stick=$('stick'),nub=$('nub');let pointer=null;
+function setJoy(e){let r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,max=42,m=Math.hypot(dx,dy);if(m>max){dx=dx/m*max;dy=dy/m*max}joy.x=dx/max;joy.y=dy/max;nub.style.transform=`translate(${dx}px,${dy}px)`}
+stick.addEventListener('pointerdown',e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);setJoy(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===pointer)setJoy(e)});
+function release(){pointer=null;joy.x=joy.y=0;nub.style.transform='translate(0,0)'}
+stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);
+$('fire').addEventListener('pointerdown',e=>{firing=true;$('fire').setPointerCapture(e.pointerId)});$('fire').addEventListener('pointerup',()=>firing=false);$('fire').addEventListener('pointercancel',()=>firing=false);$('fire').addEventListener('pointerleave',()=>firing=false);
+addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});addEventListener('keyup',e=>keys[e.key]=false);
+reset();requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
